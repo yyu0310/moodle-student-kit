@@ -96,7 +96,8 @@ Add `--json` to `info`, `courses`, `deadlines`, `grades`, `contents` or `assignm
 
 Every sync downloads files that are missing, so a file you delete comes back. To stop that, make a text file called `do-not-download.txt` in that course's folder. Write the path of each file you don't want on its own line, the way `INDEX.md` shows it, such as `Week 1/week1-slides.pdf`.
 
-- A line that starts with `#` is a note. Blank lines are ignored, and capital letters don't matter.
+- A line that starts with `#` is a note, on its own line. Blank lines are ignored, and capital letters don't matter.
+- Write only the path. A quote around it, a note after it or a folder name on its own matches nothing. If a line matches no file, the sync ends with one line that shows the first three.
 - Listed files are skipped and left out of `INDEX.md`. A copy you already have stays where it is.
 - Delete the line and the file comes back on the next sync.
 - You can ask Claude Code to add the line for you.

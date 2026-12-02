@@ -149,7 +149,7 @@ Ask what's stressing them most this week, then suggest the two or three ideas be
 | "I can't remember where that was" | Find it | Search the synced folder for the topic and name the file and page |
 | "What's new this week?" | Check for changes | Run `sync --all` and read the `[download]` lines. On macOS and Linux, `sync.log` also shows earlier runs |
 | "How am I doing?" | Review grades | Run `grades` and list the to-dos still open |
-| "That file I deleted keeps coming back" | Stop downloading it | Add its path as `INDEX.md` shows it (such as `Week 1/slides.pdf`) as a new line in `do-not-download.txt` in that course's folder. A line starting with `#` is a note |
+| "That file I deleted keeps coming back" | Stop downloading it | Add its path as `INDEX.md` shows it (such as `Week 1/slides.pdf`) as a new line in `do-not-download.txt` in that course's folder. A whole line starting with `#` is a note. No quotes, and nothing after the path |
 
 To hand work in, send them the link from `DEADLINES.md` and let them do it themselves on the website. If they ask about `upload`, say it isn't recommended, then tell them to run `python3 moodle.py assignments` and `python3 moodle.py upload <id> <file>` in their own terminal. Remind them to check the result on the website. If they want you to hand work in for them, tell them what `--auto` does and its risks, and that they must run `python3 moodle.py ai-upload on` themselves in their own terminal. Never suggest this on your own.
 
@@ -195,7 +195,7 @@ Set `MOODLE_DEBUG=1` to print each API call.
 - **Sign-in, upload and the AI upload switch need a real terminal.** They refuse piped input so an AI can't run them for the student. This raises the bar and isn't a wall, because a program can fake a terminal.
 - **The key goes only to the student's own site.** `download_items()` skips any file URL with a different scheme or host, because the key travels in the download URL.
 - **Moodle's date decides.** `.sync-state.json` records each file's `timemodified`. If it changes, the new file is downloaded and a different local copy is renamed and kept. Student edits never change that date, so they're left alone.
-- **Left-out files.** `do-not-download.txt` in a course folder lists files the student never wants again, one path per line. `download_items()` checks it after naming each file, so numbered copies like `syllabus (2).pdf` match by their numbered name. A listed file isn't downloaded, isn't indexed, and an existing copy is left alone. Without the file, nothing changes. If it can't be read, sync warns and downloads everything.
+- **Left-out files.** `do-not-download.txt` in a course folder lists files the student never wants again, one path per line. `download_items()` checks it after naming each file, so numbered copies like `syllabus (2).pdf` match by their numbered name. A listed file isn't downloaded, isn't indexed, and an existing copy is left alone. Without the file, nothing changes. If it can't be read, sync warns and downloads everything. A line that matches no file (a quoted path, a note after the path, a folder name) never works, so `download_items()` prints one line with the count and the first three.
 - **Instruction files are renamed.** A forum attachment called `CLAUDE.md` or `AGENTS.md` would be loaded by AI tools, so it's saved with `.txt` added.
 - **Text from the site is scrubbed** of line breaks and control codes in `rest()`.
 - **Calendar results are paged** because Moodle returns at most 50 events per request.
