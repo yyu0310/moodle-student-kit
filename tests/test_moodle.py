@@ -762,6 +762,40 @@ class DoNotDownload(Base):
         self.assertIn("3 downloaded", out)
         self.assertIn("Could not read do-not-download.txt", err)
 
+    def test_lines_that_match_no_file_are_reported_with_the_first_three(self):
+        self.skip_list(
+            '# a note, never reported\n\n'
+            '"Week 1/week1-slides.pdf"\n'  # quotes
+            'Week 2/week2-slides.pdf  # old\n'  # a comment after the path
+            'Week 1\n'  # a folder, not a file
+            'Nowhere/one.pdf\n'
+            'Forum - Announcements/syllabus.pdf\n'  # this one matches
+        )
+        out, err, code = self.sync()
+        self.assertIsNone(code)
+        hint = [line for line in err.splitlines() if "matched no file" in line]
+        self.assertEqual(len(hint), 1, err)
+        self.assertIn("4 line(s) matched no file", hint[0])
+        for shown in ('"Week 1/week1-slides.pdf"', "Week 2/week2-slides.pdf  # old", "'Week 1'"):
+            self.assertIn(shown, hint[0].replace('\\"', '"'))
+        self.assertNotIn("Nowhere", hint[0], "only the first three are listed")
+        self.assertNotIn("a note", hint[0])
+        # The lines that matched nothing do nothing: those files were still downloaded
+        self.assertIn("2 downloaded", out)
+        self.assertTrue(os.path.exists(os.path.join(self.target, *self.SLIDES)))
+
+    def test_no_hint_when_every_line_matches_or_there_is_no_list(self):
+        self.skip_list("# fine\nWeek 1/week1-slides.pdf\n")
+        self.assertNotIn("matched no file", self.sync()[1])
+        os.remove(os.path.join(self.target, moodle.SKIP_FILE))
+        self.assertNotIn("matched no file", self.sync()[1])
+
+    def test_a_course_with_a_list_that_matches_nothing_says_so_even_when_every_file_is_known(self):
+        self.sync()
+        self.skip_list("Week 9/missing.pdf\n")
+        out, err, _ = self.sync()
+        self.assertIn("1 line(s) matched no file", err)
+
     def test_the_rules_for_ai_explain_the_list(self):
         self.run_cli("sync", "--all", self.target)
         self.assertIn(moodle.SKIP_FILE, self.read("CLAUDE.md").decode())

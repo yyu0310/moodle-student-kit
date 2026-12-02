@@ -511,21 +511,26 @@ def skip_key(path):
 
 
 def load_skip_list(target):
-    """Paths from do-not-download.txt in the course folder. One per line, and a line starting with # is a note."""
+    """{spelling used for matching: the line as typed} from do-not-download.txt in the course folder.
+
+    One path per line, and a line starting with # is a note. The typed line is kept so a line that
+    matches no file can be shown back to the student.
+    """
     try:
         with open(os.path.join(target, SKIP_FILE), encoding="utf-8-sig") as f:
             lines = f.read().splitlines()
     except FileNotFoundError:
-        return set()
+        return {}
     except (OSError, UnicodeDecodeError) as e:
         print(f"[warning] Could not read {SKIP_FILE}, so every file is downloaded this time: {e}", file=sys.stderr)
-        return set()
-    return {skip_key(line) for line in lines if line.strip() and not line.lstrip().startswith("#")}
+        return {}
+    return {skip_key(line): line.strip() for line in lines if line.strip() and not line.lstrip().startswith("#")}
 
 
 def download_items(items, target, token, site):
     """Download items into target/<folder>/. Returns (ok, skipped, failed, index rows)."""
     ok = skipped = failed = left_out = 0
+    matched = set()
     rows, seen = [], set()
     state = load_state(target)
     unwanted = load_skip_list(target)
@@ -535,6 +540,7 @@ def download_items(items, target, token, site):
         rel = f"{folder}/{name}"
         if skip_key(rel) in unwanted:
             # Not downloaded, not indexed, and a copy the student already has is left alone.
+            matched.add(skip_key(rel))
             skipped += 1
             left_out += 1
             continue
@@ -563,6 +569,13 @@ def download_items(items, target, token, site):
         json.dump(state, f, ensure_ascii=False, indent=1)
     if left_out:
         print(f"[{SKIP_FILE}] {left_out} file(s) left out", file=sys.stderr)
+    stray = [line for key, line in unwanted.items() if key not in matched]
+    if stray:
+        # Quotes, a comment after the path, or only a folder name will never match, and the file would come back.
+        shown = " | ".join(repr(line) for line in stray[:3])
+        print(f"[{SKIP_FILE}] {len(stray)} line(s) matched no file: {shown}. "
+              "Write each one as INDEX.md shows the path, such as Week 1/slides.pdf, with no quotes and nothing after it.",
+              file=sys.stderr)
     return ok, skipped, failed, rows
 
 
