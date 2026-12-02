@@ -24,6 +24,7 @@ Claude Code handles the setup and stops at the one step you do yourself, which i
 | `INDEX.md` for each course, with update dates | Claude Code can find the newest file quickly |
 | A daily automatic sync | New slides appear in your folder on their own |
 | Safe notes | Your edits are never overwritten. If a teacher replaces a file, your old copy stays beside the new one |
+| A do-not-download list | Files you don't want stop coming back |
 
 ## What you need
 
@@ -90,6 +91,17 @@ You can ask Claude Code to run these. To type them yourself, run `cd ~/moodle-st
 | `python3 moodle.py assignments` | Lists assignments with their ids and due dates |
 
 Add `--json` to `info`, `courses`, `deadlines`, `grades`, `contents` or `assignments` for output that other programs can read.
+
+## Keep a deleted file from coming back
+
+Every sync downloads files that are missing, so a file you delete comes back. To stop that, make a text file called `do-not-download.txt` in that course's folder. Write the path of each file you don't want on its own line, the way `INDEX.md` shows it, such as `Week 1/week1-slides.pdf`.
+
+- A line that starts with `#` is a note. Blank lines are ignored, and capital letters don't matter.
+- Listed files are skipped and left out of `INDEX.md`. A copy you already have stays where it is.
+- Delete the line and the file comes back on the next sync.
+- You can ask Claude Code to add the line for you.
+
+Without that file, sync works as before.
 
 ## Uploading an assignment (not recommended)
 

@@ -149,6 +149,7 @@ Ask what's stressing them most this week, then suggest the two or three ideas be
 | "I can't remember where that was" | Find it | Search the synced folder for the topic and name the file and page |
 | "What's new this week?" | Check for changes | Run `sync --all` and read the `[download]` lines. On macOS and Linux, `sync.log` also shows earlier runs |
 | "How am I doing?" | Review grades | Run `grades` and list the to-dos still open |
+| "That file I deleted keeps coming back" | Stop downloading it | Add its path as `INDEX.md` shows it (such as `Week 1/slides.pdf`) as a new line in `do-not-download.txt` in that course's folder. A line starting with `#` is a note |
 
 To hand work in, send them the link from `DEADLINES.md` and let them do it themselves on the website. If they ask about `upload`, say it isn't recommended, then tell them to run `python3 moodle.py assignments` and `python3 moodle.py upload <id> <file>` in their own terminal. Remind them to check the result on the website. If they want you to hand work in for them, tell them what `--auto` does and its risks, and that they must run `python3 moodle.py ai-upload on` themselves in their own terminal. Never suggest this on your own.
 
@@ -175,6 +176,7 @@ End with two things. Tell them to open their AI inside `~/Moodle` next time, bec
 | `token_from_cookie()` | Reads the key from the `Location` header of Moodle's `admin/tool/mobile/launch.php` |
 | `course_items()` / `forum_items()` | List section files and forum attachments |
 | `needs_download()` | Decides whether a local file should be replaced, using `.sync-state.json` |
+| `load_skip_list()` / `skip_key()` | Read `do-not-download.txt` from a course folder and compare paths without caring about slashes, case or Unicode form |
 | `fetch_file()` | Downloads to `.part`, checks the size, keeps any different old copy, then swaps the new file in |
 | `sync_course()` / `cmd_sync()` | One course, or every course Moodle marks as in progress |
 | `write_ai_rules()` | Leaves the rules in the sync folder for later AI conversations |
@@ -193,6 +195,7 @@ Set `MOODLE_DEBUG=1` to print each API call.
 - **Sign-in, upload and the AI upload switch need a real terminal.** They refuse piped input so an AI can't run them for the student. This raises the bar and isn't a wall, because a program can fake a terminal.
 - **The key goes only to the student's own site.** `download_items()` skips any file URL with a different scheme or host, because the key travels in the download URL.
 - **Moodle's date decides.** `.sync-state.json` records each file's `timemodified`. If it changes, the new file is downloaded and a different local copy is renamed and kept. Student edits never change that date, so they're left alone.
+- **Left-out files.** `do-not-download.txt` in a course folder lists files the student never wants again, one path per line. `download_items()` checks it after naming each file, so numbered copies like `syllabus (2).pdf` match by their numbered name. A listed file isn't downloaded, isn't indexed, and an existing copy is left alone. Without the file, nothing changes. If it can't be read, sync warns and downloads everything.
 - **Instruction files are renamed.** A forum attachment called `CLAUDE.md` or `AGENTS.md` would be loaded by AI tools, so it's saved with `.txt` added.
 - **Text from the site is scrubbed** of line breaks and control codes in `rest()`.
 - **Calendar results are paged** because Moodle returns at most 50 events per request.

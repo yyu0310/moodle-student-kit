@@ -8,6 +8,7 @@
 - Writes DEADLINES.md from Moodle's calendar to-dos and INDEX.md for each course
 - Shows deadlines, grades, courses and course contents, as text or JSON
 - Never overwrites a student's edits, and keeps the old copy when a teacher replaces a file
+- Keeps deleted files away when the student lists them in do-not-download.txt in a course folder
 - Can run once a day through cron or Windows Task Scheduler
 
 ## Key files
