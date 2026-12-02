@@ -13,6 +13,8 @@ Everyday use:
     python3 moodle.py contents <course-id>       List a course's sections and files
     python3 moodle.py sync <course-id> <folder>  Download one course and write INDEX.md
     python3 moodle.py sync --all <folder>        Download every course this term
+    A file you delete comes back on the next sync. To stop that, write its path (as INDEX.md shows it,
+    such as Week 1/slides.pdf) on its own line in do-not-download.txt in that course's folder.
     python3 moodle.py assignments                List assignments and their ids
 
 Not recommended, use Moodle's website if you can (run this yourself in your own terminal):
@@ -37,6 +39,7 @@ import secrets
 import shutil
 import sys
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -49,6 +52,7 @@ PAGE_SIZE = 50  # Moodle returns at most 50 calendar events per request
 MAX_PAGES = 100  # stops a broken site from paging forever
 MAX_NAME = 70  # characters, leaving room for suffixes within the 255-byte file name limit
 STATE_FILE = ".sync-state.json"
+SKIP_FILE = "do-not-download.txt"  # in a course folder: files the student never wants again
 CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]+")
 WINDOWS_RESERVED = re.compile(r"(con|prn|aux|nul|com\d|lpt\d)(\.|$)", re.IGNORECASE)
 NEEDED_FUNCTIONS = [
@@ -87,6 +91,7 @@ This folder holds a student's Moodle files, downloaded by moodle-student-kit.
 6. Keep these files private. Don't commit them to a repository or share them.
 
 Commands: python3 ~/moodle-student-kit/moodle.py courses, deadlines, grades, or sync --all ~/Moodle
+If the student asks you to stop downloading a file, add its path as INDEX.md shows it (for example Week 1/slides.pdf) as a new line in do-not-download.txt in that course's folder. Don't edit that list for any other reason.
 Check the date at the top of DEADLINES.md. An old date means the daily sync has stopped, usually because the sign-in expired.
 """
 
@@ -499,15 +504,40 @@ def fetch_file(url, token, dest, size):
             os.remove(part)
 
 
+def skip_key(path):
+    """One spelling for a path, so a line in the list matches however it was typed: slashes, no ./, Unicode form, case."""
+    path = unicodedata.normalize("NFC", path.strip().replace("\\", "/"))
+    return (path[2:] if path.startswith("./") else path).lower()
+
+
+def load_skip_list(target):
+    """Paths from do-not-download.txt in the course folder. One per line, and a line starting with # is a note."""
+    try:
+        with open(os.path.join(target, SKIP_FILE), encoding="utf-8-sig") as f:
+            lines = f.read().splitlines()
+    except FileNotFoundError:
+        return set()
+    except (OSError, UnicodeDecodeError) as e:
+        print(f"[warning] Could not read {SKIP_FILE}, so every file is downloaded this time: {e}", file=sys.stderr)
+        return set()
+    return {skip_key(line) for line in lines if line.strip() and not line.lstrip().startswith("#")}
+
+
 def download_items(items, target, token, site):
     """Download items into target/<folder>/. Returns (ok, skipped, failed, index rows)."""
-    ok = skipped = failed = 0
+    ok = skipped = failed = left_out = 0
     rows, seen = [], set()
     state = load_state(target)
+    unwanted = load_skip_list(target)
     home = urllib.parse.urlsplit(site)
     for folder, filename, url, size, modified in items:
         name = unique_name(seen, folder, file_name(filename or os.path.basename(url.split("?")[0])))
         rel = f"{folder}/{name}"
+        if skip_key(rel) in unwanted:
+            # Not downloaded, not indexed, and a copy the student already has is left alone.
+            skipped += 1
+            left_out += 1
+            continue
         try:
             parts = urllib.parse.urlsplit(url)
             if (parts.scheme, parts.netloc) != (home.scheme, home.netloc):
@@ -531,6 +561,8 @@ def download_items(items, target, token, site):
         rows.append((folder, name, modified))
     with open(os.path.join(target, STATE_FILE), "w", encoding="utf-8") as f:
         json.dump(state, f, ensure_ascii=False, indent=1)
+    if left_out:
+        print(f"[{SKIP_FILE}] {left_out} file(s) left out", file=sys.stderr)
     return ok, skipped, failed, rows
 
 

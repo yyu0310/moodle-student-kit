@@ -648,5 +648,137 @@ class Sync(Base):
         self.assertIn("expired", self.run_cli("sync", "--all", self.target)[2])
 
 
+class DoNotDownload(Base):
+    """do-not-download.txt: files the student deleted on purpose must not be fetched again."""
+
+    SLIDES = ("Week 1", "week1-slides.pdf")
+
+    def setUp(self):
+        super().setUp()
+        self.login()
+
+    def sync(self):
+        return self.run_cli("sync", "101", self.target)
+
+    def teacher_replaces(self, content):
+        self.server.files["/stats/week1-slides.pdf"] = content
+        self.server.modified["/stats/week1-slides.pdf"] = int(time.time())
+
+    def skip_list(self, text, folder=None):
+        folder = folder or self.target
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, moodle.SKIP_FILE), "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+
+    def requested(self):
+        return [p for p in self.server.downloads if p.endswith(".pdf")]
+
+    def test_without_a_list_a_deleted_file_comes_back(self):
+        self.sync()
+        os.remove(os.path.join(self.target, *self.SLIDES))
+        self.server.downloads.clear()
+        self.assertIn("1 downloaded", self.sync()[0])
+        self.assertEqual(self.read(*self.SLIDES), self.server.files["/stats/week1-slides.pdf"])
+
+    def test_a_listed_file_stays_deleted(self):
+        self.sync()
+        os.remove(os.path.join(self.target, *self.SLIDES))
+        self.skip_list("Week 1/week1-slides.pdf\n")
+        self.server.downloads.clear()
+        out, err, code = self.sync()
+        self.assertIsNone(code)
+        self.assertIn("0 downloaded, 3 skipped", out)
+        self.assertFalse(os.path.exists(os.path.join(self.target, *self.SLIDES)))
+        self.assertNotIn("/stats/week1-slides.pdf", self.server.downloads)
+        self.assertIn("1 file(s) left out", err)
+
+    def test_a_listed_file_is_never_downloaded_on_the_first_sync(self):
+        self.skip_list("Week 1/week1-slides.pdf\n")
+        out, _, code = self.sync()
+        self.assertIsNone(code)
+        self.assertIn("2 downloaded, 1 skipped", out)
+        self.assertNotIn("/stats/week1-slides.pdf", self.server.downloads)
+        self.assertFalse(os.path.exists(os.path.join(self.target, "Week 1", "week1-slides.pdf")))
+
+    def test_other_files_are_still_downloaded_and_indexed(self):
+        self.skip_list("Week 1/week1-slides.pdf\n")
+        self.sync()
+        self.assertEqual(self.read("Week 2", "week2-slides.pdf"), self.server.files["/stats/week2-slides.pdf"])
+        self.assertEqual(self.read("Forum - Announcements", "syllabus.pdf"), self.server.files["/stats/syllabus.pdf"])
+        index = self.read("INDEX.md").decode()
+        self.assertNotIn("week1-slides", index)
+        self.assertIn("(<Week 2/week2-slides.pdf>)", index)
+        self.assertIn("(<Forum - Announcements/syllabus.pdf>)", index)
+
+    def test_notes_blank_lines_and_sloppy_typing_still_match(self):
+        # What Notepad and a hurried typist leave: a BOM on the first line, CRLF, backslashes, capitals,
+        # a leading ./, spaces around the path, a blank line, and a commented-out line that must not skip.
+        self.skip_list("\ufeff.\\WEEK 1\\Week1-Slides.PDF  \r\n\r\n# slides I need\r\n# Week 2/week2-slides.pdf\r\n")
+        self.sync()
+        self.assertFalse(os.path.exists(os.path.join(self.target, *self.SLIDES)))
+        self.assertTrue(os.path.exists(os.path.join(self.target, "Week 2", "week2-slides.pdf")), "a commented line must not skip")
+
+    def test_a_listed_file_that_already_exists_is_left_alone(self):
+        self.sync()
+        path = os.path.join(self.target, *self.SLIDES)
+        with open(path, "ab") as f:
+            f.write(b" my notes")
+        self.skip_list("Week 1/week1-slides.pdf\n")
+        self.teacher_replaces(b"%PDF-1.7 corrected by the teacher")
+        self.server.downloads.clear()
+        self.assertIn("0 downloaded", self.sync()[0])
+        self.assertTrue(self.read(*self.SLIDES).endswith(b"my notes"))
+        self.assertEqual([n for n in os.listdir(os.path.dirname(path)) if "before update" in n], [])
+
+    def test_taking_a_line_out_brings_the_file_back(self):
+        self.skip_list("Week 1/week1-slides.pdf\n")
+        self.sync()
+        self.skip_list("# changed my mind\n")
+        self.assertIn("1 downloaded", self.sync()[0])
+        self.assertEqual(self.read(*self.SLIDES), self.server.files["/stats/week1-slides.pdf"])
+        self.assertIn(b"week1-slides", self.read("INDEX.md"))
+
+    def test_a_forum_attachment_can_be_listed_too(self):
+        self.skip_list("Forum - Announcements/syllabus.pdf\n")
+        self.sync()
+        self.assertFalse(os.path.exists(os.path.join(self.target, "Forum - Announcements", "syllabus.pdf")))
+        self.assertNotIn("/stats/syllabus.pdf", self.server.downloads)
+
+    def test_the_list_is_per_course_folder_when_syncing_all(self):
+        self.skip_list("Readings/reading-list.pdf\n", folder=os.path.join(self.target, "Modern Art History"))
+        self.run_cli("sync", "--all", self.target)
+        self.assertFalse(os.path.exists(os.path.join(self.target, "Modern Art History", "Readings", "reading-list.pdf")))
+        self.assertTrue(os.path.exists(os.path.join(self.target, "Introduction to Statistics", "Week 1", "week1-slides.pdf")))
+
+    def test_a_list_in_one_course_does_not_hide_the_same_path_in_another(self):
+        self.skip_list("Week 1/week1-slides.pdf\n", folder=os.path.join(self.target, "Modern Art History"))
+        self.run_cli("sync", "--all", self.target)
+        self.assertTrue(os.path.exists(os.path.join(self.target, "Introduction to Statistics", "Week 1", "week1-slides.pdf")))
+
+    def test_a_list_that_cannot_be_read_warns_and_downloads_everything(self):
+        os.makedirs(os.path.join(self.target, moodle.SKIP_FILE))  # a folder where the file should be
+        out, err, code = self.sync()
+        self.assertIsNone(code)
+        self.assertIn("3 downloaded", out)
+        self.assertIn("Could not read do-not-download.txt", err)
+
+    def test_the_rules_for_ai_explain_the_list(self):
+        self.run_cli("sync", "--all", self.target)
+        self.assertIn(moodle.SKIP_FILE, self.read("CLAUDE.md").decode())
+
+    def test_same_path_is_matched_whatever_the_unicode_form(self):
+        composed, decomposed = "Caf\u00e9/Notes.pdf", "Cafe\u0301/notes.PDF"
+        self.assertEqual(moodle.skip_key(composed), moodle.skip_key(decomposed))
+        self.assertEqual(moodle.skip_key(".\\Week 1\\a.pdf "), "week 1/a.pdf")
+
+    def test_numbered_copies_are_listed_by_their_numbered_name(self):
+        self.server.files["/stats/other.pdf"] = b"%PDF-1.7 a second file with the same name"
+        self.server.forums[7].append({"filename": "syllabus.pdf", "path": "/stats/other.pdf"})
+        self.skip_list("Forum - Announcements/syllabus (2).pdf\n")
+        self.sync()
+        folder = os.path.join(self.target, "Forum - Announcements")
+        self.assertEqual(os.listdir(folder), ["syllabus.pdf"])
+
+
 if __name__ == "__main__":
     unittest.main()
